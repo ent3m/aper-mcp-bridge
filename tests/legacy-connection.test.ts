@@ -121,6 +121,75 @@ describe.concurrent("one legacy process for many clients", () => {
     expect((await (await bridge.connect("one")).report()).cancelled).toEqual([]);
   });
 
+  /** A call that goes on after its cancellation and asks later, while `session` runs a call. */
+  async function askAfterCancelling(bridge: BridgeHarness, session: string, other: string) {
+    const ask = callTool(5, "ask", { tag: "cancelled", delay: 300 });
+    await post(bridge, "one", ask, { session: other });
+    const params = { requestId: 5 };
+    await post(bridge, "one", { method: "notifications/cancelled", params }, { session: other });
+    const count = callTool(6, "count", { tag: "b", steps: 30 });
+    return (await post(bridge, "one", count, { session })).messages();
+  }
+
+  it("declines a question of a cancelled call while another session calls", async () => {
+    const bridge = await start();
+    const [mine, other] = [
+      await openSession(bridge, "one", {}),
+      await openSession(bridge, "one", {}),
+    ];
+    const messages = await askAfterCancelling(bridge, mine, other);
+    expect(messages.map(({ method }: { method?: string }) => method)).toEqual([undefined]);
+    const { report } = await bridge.connect("one");
+    expect((await report()).answers).toEqual({ cancelled: { action: "decline" } });
+    // The server has ended that call, so the next question is certain again.
+    const answered = post(bridge, "one", callTool(7, "ask", { tag: "b" }), {
+      session: mine,
+      signal: AbortSignal.timeout(500),
+    });
+    await expect((await answered).messages()).rejects.toThrow();
+    expect((await report()).answers.b).toEqual({ action: "decline" });
+  });
+
+  it("brings the question to the session that cancelled and calls again", async () => {
+    const bridge = await start();
+    const asked: string[] = [];
+    const { call } = await bridge.connect("one", {
+      onQuestion: (message) => {
+        asked.push(message);
+        return { action: "accept", content: { ok: true } };
+      },
+    });
+    const stop = new AbortController();
+    const cancelled = call("ask", { tag: "a", delay: 5_000 }, { signal: stop.signal });
+    await wait(100);
+    stop.abort();
+    await expect(cancelled).rejects.toThrow();
+    expect(JSON.parse(await call("ask", { tag: "again" }))).toMatchObject({ action: "accept" });
+    expect(asked).toEqual(["Question of again"]);
+  });
+
+  it("counts a cancelled call for a minute when the server never answers it", async () => {
+    let now = 0;
+    const bridge = await start({ now: () => now });
+    const session = await openSession(bridge, "one", {});
+    const asked: string[] = [];
+    const { call } = await bridge.connect("one", {
+      onQuestion: (message) => {
+        asked.push(message);
+        return { action: "accept" };
+      },
+    });
+    // A cancelled count never answers.
+    await post(bridge, "one", callTool(5, "count", { tag: "a", steps: 500 }), { session });
+    const params = { requestId: 5 };
+    await post(bridge, "one", { method: "notifications/cancelled", params }, { session });
+    now += 59_000;
+    expect(JSON.parse(await call("ask", { tag: "early" }))).toEqual({ action: "decline" });
+    now += 1_000;
+    expect(JSON.parse(await call("ask", { tag: "late" }))).toEqual({ action: "accept" });
+    expect(asked).toEqual(["Question of late"]);
+  });
+
   it("answers an ended, an unused and an unknown session with 404", async () => {
     let now = 0;
     const bridge = await start({ now: () => now });

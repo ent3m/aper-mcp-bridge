@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 
 /** A page that went to sleep may come back; one that is gone never says so. */
 const SESSION_IDLE_MS = 60 * 60_000;
+/** How long a cancelled call may still ask, since a server need not say that it stopped. */
+const CANCELLED_CALL_MS = 60_000;
 
 export type RpcId = string | number | null;
 export interface RpcParams {
@@ -48,6 +50,12 @@ interface PendingRequest {
   clientGone: boolean;
 }
 
+/** A call its client cancelled, which many servers go on working on. */
+interface CancelledCall {
+  readonly session: RelaySession;
+  readonly cancelledAt: number;
+}
+
 interface OpenQuestion {
   readonly serverId: RpcId;
   readonly request: number;
@@ -66,6 +74,7 @@ export class MessageRelay {
   readonly #send: (message: RpcMessage) => void;
   readonly #now: () => number;
   readonly #pending = new Map<number, PendingRequest>();
+  readonly #cancelledCalls = new Map<number, CancelledCall>();
   readonly #questions = new Map<string, OpenQuestion>();
   readonly #sessions = new Map<string, RelaySession>();
   #nextId = 1;
@@ -113,6 +122,7 @@ export class MessageRelay {
     for (const [id, request] of this.#pending)
       if (request.session === session && request.originalId === message.params?.requestId) {
         this.#send({ ...message, params: { ...message.params, requestId: id } });
+        if (request.isCall) this.#cancelledCalls.set(id, { session, cancelledAt: this.#now() });
         this.#drop(id, null);
       }
   }
@@ -174,6 +184,7 @@ export class MessageRelay {
   }
 
   #receiveAnswer(message: RpcMessage): void {
+    this.#cancelledCalls.delete(message.id as number);
     const request = this.#pending.get(message.id as number);
     if (!request) return;
     this.#drop(message.id as number, { ...message, id: request.originalId });
@@ -181,7 +192,8 @@ export class MessageRelay {
 
   /**
    * The server does not say which call its question belongs to, so only a single running call makes
-   * that certain. Then its client must still be there and accept this kind of question.
+   * that certain, without a cancelled call of another session that could be asking instead. Then
+   * its client must still be there and accept this kind of question.
    */
   #receiveRequest(message: RpcMessage): void {
     if (message.method === "ping") {
@@ -198,6 +210,7 @@ export class MessageRelay {
       calls.length !== 1 ||
       !call?.session ||
       call.clientGone ||
+      this.#cancelledElsewhere(call.session) ||
       !acceptsQuestion(call.session, message)
     ) {
       this.#decline(message.id!);
@@ -210,6 +223,13 @@ export class MessageRelay {
       session: call.session,
     });
     call.sink.notify({ ...message, id: questionId });
+  }
+
+  /** Whether a call that another session cancelled may still be at work. */
+  #cancelledElsewhere(session: RelaySession): boolean {
+    for (const [id, call] of this.#cancelledCalls)
+      if (this.#now() - call.cancelledAt >= CANCELLED_CALL_MS) this.#cancelledCalls.delete(id);
+    return [...this.#cancelledCalls.values()].some((call) => call.session !== session);
   }
 
   #receiveNotification(message: RpcMessage): void {

@@ -43,7 +43,12 @@ export interface ApiAnswer {
 /** A bridge in a folder of its own, with a terminal the test reads and types in. */
 export async function createBridge(
   mcpServers: Record<string, unknown> = {},
-  options: Partial<BridgeOptions> & { interactive?: boolean; pair?: boolean } = {},
+  options: Partial<BridgeOptions> & {
+    interactive?: boolean;
+    pair?: boolean;
+    /** The tests answer at once, unless this is what they are about. */
+    readingMs?: number;
+  } = {},
 ) {
   const home = testFolder();
   const folder = path.join(home, ".aper");
@@ -52,12 +57,12 @@ export async function createBridge(
   let shown = "";
   output.setEncoding("utf8").on("data", (text: string) => (shown += text));
   const configPath = path.join(folder, "mcp.json");
-  const { interactive = true, pair = true, start = [], ...rest } = options;
+  const { interactive = true, pair = true, readingMs = 0, start = [], ...rest } = options;
   const open = async (startServers: BridgeOptions["start"]) =>
     startBridge({
       folder,
       port: 0,
-      terminal: new BridgeTerminal(input, output, interactive),
+      terminal: new BridgeTerminal(input, output, interactive, readingMs),
       start: startServers,
       silenceMs: 400,
       ...rest,

@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { createBridge, scriptedServer, until, type BridgeHarness } from "./bridge-harness.ts";
+import { createBridge, scriptedServer, until, wait, type BridgeHarness } from "./bridge-harness.ts";
 
 const propose = async (bridge: BridgeHarness, ...servers: object[]) => {
   const { status, body } = await bridge.api("POST", "/bridge/proposals", { servers });
@@ -123,6 +123,43 @@ describe.concurrent("proposals", () => {
     await bridge.answer('Add and start "two"', "n");
     await until(async () => (await later())[0] === "declined");
     expect(bridge.config()).toEqual({ mcpServers: {} });
+  });
+
+  it("does not take an answer meant for a question that was replaced", async () => {
+    const bridge = await createBridge({}, { readingMs: 400 });
+    const first = await propose(bridge, { name: "harmless", command: "x" });
+    await until(() => bridge.screen().endsWith("[y/N] "));
+    await wait(450);
+    await bridge.api("DELETE", `/bridge/proposals/${first.id}`);
+    const { states } = await propose(bridge, { name: "other", ...scriptedServer() });
+    await bridge.answer('Add and start "other"', "y");
+    await until(() => bridge.screen().includes("too soon"));
+    expect(await states()).toEqual(["waiting"]);
+    expect(bridge.config()).toEqual({ mcpServers: {} });
+    // The same question is back, with everything it shows.
+    expect(bridge.screen().split('Aper wants to add the server "other"')).toHaveLength(3);
+    await wait(450);
+    await bridge.answer('Add and start "other"', "y");
+    await until(async () => (await states())[0] === "accepted");
+  });
+
+  it("does not take a key pressed twice as the answer for the next server", async () => {
+    const bridge = await createBridge({}, { readingMs: 400 });
+    const { states } = await propose(
+      bridge,
+      { name: "one", ...scriptedServer() },
+      { name: "two", ...scriptedServer() },
+    );
+    await until(() => bridge.screen().endsWith("[y/N] "));
+    await wait(450);
+    bridge.type("y");
+    await bridge.answer('Add and start "two"', "y");
+    await until(() => bridge.screen().includes("too soon"));
+    expect(await states()).toEqual(["accepted", "waiting"]);
+    await wait(450);
+    await bridge.answer('Add and start "two"', "n");
+    await until(async () => (await states())[1] === "declined");
+    expect(Object.keys(bridge.config().mcpServers)).toEqual(["one"]);
   });
 
   it("expires", async () => {
