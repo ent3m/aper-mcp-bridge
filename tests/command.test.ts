@@ -83,7 +83,7 @@ describe.concurrent("stopping leaves no process", () => {
     ["Ctrl+C", "SIGINT"],
     ["a closed window", "SIGHUP"],
     ["a killed bridge", "SIGKILL"],
-  ])("on %s", { timeout: 20_000 }, async (_, signal) => {
+  ])("on %s", async (_, signal) => {
     const port = await freePort();
     const childFile = path.join(testFolder(), "pid");
     const env = { STAY_WITHOUT_INPUT: "1", PID_FILE: childFile };

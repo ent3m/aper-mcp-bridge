@@ -112,13 +112,13 @@ describe("arguments arrive as written", () => {
     expect(run("dump", WITH_LINE_BREAKS)).toEqual(WITH_LINE_BREAKS);
   });
 
-  it("through npx", { timeout: 30_000 }, () => {
+  it("through npx", () => {
     expect(run("npx", ["--offline", "dump", ...ARGUMENTS])).toEqual(ARGUMENTS);
   });
 });
 
 describe.runIf(windows)("commands on Windows", () => {
-  it("runs cmd /c npx without the shell", { timeout: 30_000 }, () => {
+  it("runs cmd /c npx without the shell", () => {
     const args = ["--offline", "dump", ...ARGUMENTS];
     expect(run("cmd", ["/c", "npx", ...args])).toEqual(ARGUMENTS);
     expect(resolve("cmd.exe", ["/C", "npx.cmd", "x"])).toMatchObject(

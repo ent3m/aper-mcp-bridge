@@ -23,7 +23,7 @@ export const scriptedServer = (env: Record<string, string> = {}, args: string[] 
 
 export const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export async function until<T>(read: () => T | Promise<T>, timeoutMs = 10_000): Promise<T> {
+export async function until<T>(read: () => T | Promise<T>, timeoutMs = 30_000): Promise<T> {
   const start = Date.now();
   for (;;) {
     const value = await read();

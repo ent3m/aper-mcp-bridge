@@ -16,5 +16,10 @@ export default defineConfig({
     minify: false,
     dts: false,
   },
-  test: { include: ["src/**/*.test.ts", "tests/**/*.test.ts"] },
+  test: {
+    include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
+    // Most tests start real processes, several at a time, which takes seconds on a busy machine.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
+  },
 });

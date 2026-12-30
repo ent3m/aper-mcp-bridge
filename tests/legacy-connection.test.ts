@@ -142,12 +142,15 @@ describe.concurrent("one legacy process for many clients", () => {
     const { report } = await bridge.connect("one");
     expect((await report()).answers).toEqual({ cancelled: { action: "decline" } });
     // The server has ended that call, so the next question is certain again.
-    const answered = post(bridge, "one", callTool(7, "ask", { tag: "b" }), {
-      session: mine,
-      signal: AbortSignal.timeout(500),
+    const asked: string[] = [];
+    const { call } = await bridge.connect("one", {
+      onQuestion: (message) => {
+        asked.push(message);
+        return { action: "accept" };
+      },
     });
-    await expect((await answered).messages()).rejects.toThrow();
-    expect((await report()).answers.b).toEqual({ action: "decline" });
+    expect(JSON.parse(await call("ask", { tag: "b" }))).toEqual({ action: "accept" });
+    expect(asked).toEqual(["Question of b"]);
   });
 
   it("brings the question to the session that cancelled and calls again", async () => {
