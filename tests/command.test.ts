@@ -44,8 +44,9 @@ async function runCommand(args: string[], mcpServers: Record<string, unknown> = 
   let output = "";
   command.stdout!.setEncoding("utf8").on("data", (text: string) => (output += text));
   command.stderr!.setEncoding("utf8").on("data", (text: string) => (output += text));
+  // Not on "exit", when a busy test runner may not have read the last output yet.
   const exited = new Promise<number | null>((resolve) =>
-    command.on("exit", (code) => resolve(code)),
+    command.on("close", (code) => resolve(code)),
   );
   return { command, home, exited, output: () => output };
 }
